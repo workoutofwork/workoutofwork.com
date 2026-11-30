@@ -132,6 +132,10 @@ text{font-family:"IBM Plex Sans",sans-serif}
 /* tables */
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:7px 9px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* the all-players table carries 13 columns -- seven seasons, a total and a best
+   run. At the standard 9px it runs 76px past the page and hides its own last
+   column, so it alone sits on tighter gutters and fits whole. */
+#tbl th,#tbl td{padding-left:6px;padding-right:6px}
 td{border-bottom:1px solid var(--line-2)}
 th{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:13px;letter-spacing:.07em;
   text-transform:uppercase;color:var(--muted);cursor:pointer;user-select:none;
@@ -351,7 +355,10 @@ tr.worst td{background:var(--orange-wash)}
     <div class="scroll"><table id="tbl"></table></div>
     <p class="note">Click any heading to sort; click again to reverse. The figure
     in brackets after <b>Last seen</b> is how many club games have gone by since
-    &mdash; no bracket means they were in the most recent line-up.</p>
+    &mdash; no bracket means they were in the most recent line-up. <b>Best run</b> is
+    the most consecutive club games that player has ever strung together, counted
+    against every game the club played, so missing one Thursday ends a run. An
+    asterisk means it is the run he is on now.</p>
   </section>
 
   <section data-view="both">
@@ -435,12 +442,17 @@ P.forEach(p => {
   // every unbroken run, not just this player's best: consecutive indices in the
   // club's own game order, so missing a single Thursday ends one. A man with
   // several long runs has earned a place for each of them.
+  p.bestRun = 0; p.bestRunLive = false;
   for (let i = 0; i < ix.length; i++) {
     const start = ix[i];
     while (i + 1 < ix.length && ix[i + 1] === ix[i] + 1) i++;
-    RUNS.push({ name: p.name, n: ix[i] - start + 1,
+    const r = { name: p.name, n: ix[i] - start + 1,
                 from: MO[start].date, to: MO[ix[i]].date,
-                live: ix[i] === MO.length - 1 });
+                live: ix[i] === MO.length - 1 };
+    RUNS.push(r);
+    // ">=" so a live run wins a tie with an older one of the same length, which
+    // keeps the asterisk honest: it only ever marks the run being reported.
+    if (r.n >= p.bestRun) { p.bestRun = r.n; p.bestRunLive = r.live; }
   }
 });
 P.forEach(p => {
@@ -1260,6 +1272,9 @@ function sortable(table, cols, rows, defKey, defAsc = false) {
       // Thursday they stay away. Nothing for anyone in the latest line-up.
       fmt: (v, p) => v ? date(v) + (p.away ? ` (${p.away})` : '') : '&ndash;',
       cls: () => 'dim' },
+    { k: 'bestRun', h: 'Best run', ttl: 'longest run', get: p => p.bestRun,
+      fmt: (v, p) => v ? v + (p.bestRunLive ? '*' : '') : '&ndash;',
+      cls: v => v ? '' : 'dim' },
     ...SEASONS.map(s => ({ k: s, h: s, get: p => p.byS[s],
       fmt: v => v || '–', cls: v => v ? (s === CUR ? 'now' : '') : 'dim' })),
     { k: 'total', h: 'Total', get: p => p.total, fmt: v => `<b>${v}</b>` },

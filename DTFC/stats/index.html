@@ -240,7 +240,7 @@ tr.worst td{background:var(--orange-wash)}
     <h2>Captains</h2>
     <div class="scroll"><table id="caps"></table></div>
     <details class="method"><summary>How this is calculated</summary>
-      <p class="note">Whoever picked the teams that week. A good captain picks a close game, so this measures the <em>margin</em> &mdash; which side they ended up on is beside the point. GD is the total winning margin across their games and Goals is every goal scored in them. <b>GD/Game is the one that matters</b>: the lower it is, the more even their teams were. Ranked best first; the worst tag marks the highest average margin. Every game they picked counts, whether or not they played.</p>
+      <p class="note">Whoever picked the teams that week. A good captain picks a close game, so this measures the <em>margin</em> &mdash; which side they ended up on is beside the point. GD is the total winning margin across their games and Goals is every goal scored in them. <b>GD/Game is the one that matters</b>: the lower it is, the more even their teams were. Ranked best first; the worst tag marks the highest average margin. Every game they picked counts, whether or not they played. The last three columns are the opposite &mdash; they only count the games a captain picked <em>and</em> played in, since a captain who sat out had no team of his own and wore no shirt. <b>Played</b> is how many those were, <b>Won</b> is the share of them his own side won (a draw is not a win), and <b>Whites</b> and <b>Oranges</b> are how often he put himself in each shirt, so they add up to 100% between them. A dash means he picked that night but did not play.</p>
     </details>
   </section>
 
@@ -331,6 +331,14 @@ tr.worst td{background:var(--orange-wash)}
   </section>
 
   <section data-view="all">
+    <h2>Longest runs</h2>
+    <div class="scroll"><table id="runs"></table></div>
+    <details class="method"><summary>How this is calculated</summary>
+      <p class="note" id="runsnote"></p>
+    </details>
+  </section>
+
+  <section data-view="all">
     <h2>Longest absences</h2>
     <div class="scroll"><table id="gaps"></table></div>
     <details class="method"><summary>How this is calculated</summary>
@@ -409,6 +417,7 @@ MCUR.forEach(m => (m.dropped_out || []).forEach(
   n => DUCKS[n] = (DUCKS[n] || 0) + 1));
 // absence measured in club games missed, not days: a month off over Christmas
 // is fewer games than a month off in May, and games are what the club counts.
+const RUNS = [];          // one entry per unbroken run, every player, all time
 const seenIdx = {};
 MO.forEach((m, i) => lineup(m).forEach(
   n => (seenIdx[n] || (seenIdx[n] = [])).push(i)));
@@ -423,6 +432,16 @@ P.forEach(p => {
     if (missed > best) { best = missed; from = MO[ix[i - 1]].date; to = MO[ix[i]].date; }
   }
   p.gap = best; p.gapFrom = from; p.gapTo = to;
+  // every unbroken run, not just this player's best: consecutive indices in the
+  // club's own game order, so missing a single Thursday ends one. A man with
+  // several long runs has earned a place for each of them.
+  for (let i = 0; i < ix.length; i++) {
+    const start = ix[i];
+    while (i + 1 < ix.length && ix[i + 1] === ix[i] + 1) i++;
+    RUNS.push({ name: p.name, n: ix[i] - start + 1,
+                from: MO[start].date, to: MO[ix[i]].date,
+                live: ix[i] === MO.length - 1 });
+  }
 });
 P.forEach(p => {
   const r = { apps: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, whites: 0, oranges: 0,
@@ -570,10 +589,19 @@ const TILES = {
   const rel = MCUR.filter(m => m.score && m.picked_by);
   const by = {};
   rel.forEach(m => {
-    const c = by[m.picked_by] || (by[m.picked_by] = { name: m.picked_by, g: 0, goals: 0, gd: 0 });
+    const c = by[m.picked_by] || (by[m.picked_by] = { name: m.picked_by, g: 0, goals: 0,
+                                                      gd: 0, played: 0, w: 0, wh: 0 });
     c.g++;
     c.goals += m.score.whites + m.score.oranges;
     c.gd += Math.abs(m.score.whites - m.score.oranges);
+    // a captain who sat out picked nobody for himself and wore no shirt, so the
+    // two rates below are measured only across the games he picked AND played in.
+    const side = m.teams.whites.includes(c.name) ? 'whites'
+      : m.teams.oranges.includes(c.name) ? 'oranges' : null;
+    if (!side) return;
+    c.played++;
+    if (side === 'whites') c.wh++;
+    if (m.score[side] > m.score[other(side)]) c.w++;   // a draw is not a win
   });
   const rows = Object.values(by).map(c => ({ ...c, gdpg: c.gd / c.g }))
     .sort((a, b) => a.gdpg - b.gdpg || a.gd - b.gd || bySurname(a.name, b.name));
@@ -582,13 +610,23 @@ const TILES = {
   }
   // lowest average margin picks best; only call out a worst if games aren't all level
   const worst = rows[rows.length - 1].gdpg > 0 ? rows[rows.length - 1].name : null;
+  const dash = '<span class="dim">&ndash;</span>';
+  const pc = (n, d) => d ? `${Math.round(n / d * 100)}%` : dash;
+  // oranges is taken off the rounded whites figure rather than rounded on its
+  // own, so the two always read as 100% between them.
+  const rest = (n, d) => d ? `${100 - Math.round(n / d * 100)}%` : dash;
   el.innerHTML = `<thead><tr><th style="text-align:left">Captain</th><th>Games</th>
-    <th>Goals</th><th>GD</th><th>GD/Game</th></tr></thead><tbody>` +
+    <th>Goals</th><th>GD</th><th>GD/Game</th><th>Played</th><th>Won</th>
+    <th>Whites</th><th>Oranges</th></tr></thead><tbody>` +
     rows.map(r => `<tr class="${r.name === worst ? 'worst' : ''}">
       <td style="text-align:left">${r.name}${r.name === worst
         ? '<span class="tag warn">worst</span>' : ''}</td>
       <td>${r.g}</td><td class="dim">${r.goals}</td><td>${r.gd}</td>
-      <td class="pts">${r.gdpg.toFixed(2)}</td></tr>`).join('') +
+      <td class="pts">${r.gdpg.toFixed(2)}</td>
+      <td class="dim">${r.played}</td>
+      <td>${pc(r.w, r.played)}</td>
+      <td>${pc(r.wh, r.played)}</td>
+      <td>${rest(r.wh, r.played)}</td></tr>`).join('') +
     '</tbody>';
 })();
 
@@ -1135,6 +1173,39 @@ function sortable(table, cols, rows, defKey, defAsc = false) {
   note.innerHTML = `${worst.name} leads with <b>${worst.drops}</b>. ` +
     `${td} dropouts from ${ti.toLocaleString()} commitments across the group &mdash; ` +
     `about ${(td / ti * 100).toFixed(0)}% of the time someone says they are in, they don't play.`;
+})();
+
+/* ---- longest runs: consecutive club games, never weeks ---- */
+(function () {
+  const el = document.getElementById('runs');
+  const note = document.getElementById('runsnote');
+  const date = d => new Date(d + 'T12:00').toLocaleDateString('en-GB',
+    { day: 'numeric', month: 'short', year: 'numeric' });
+  // ranked on the run, not the man, so a player with two long runs takes two
+  // places. Equal runs are split by which was finished first.
+  const rows = RUNS.filter(r => r.n > 1)
+    .sort((a, b) => b.n - a.n || (a.to < b.to ? -1 : a.to > b.to ? 1 : 0)
+      || bySurname(a.name, b.name))
+    .slice(0, 10);
+  if (!rows.length) { el.outerHTML = '<p class="empty">No runs on record.</p>';
+    note.textContent = ''; return; }
+  el.innerHTML = `<thead><tr><th style="text-align:left">Player</th>
+    <th>Games</th><th>From</th><th>To</th></tr></thead><tbody>` +
+    rows.map(r => `<tr>
+      <td style="text-align:left">${r.name}</td>
+      <td class="pts">${r.n}${r.live ? '*' : ''}</td>
+      <td class="dim">${date(r.from)}</td>
+      <td class="dim">${date(r.to)}</td></tr>`).join('') + '</tbody>';
+  const live = P.filter(p => p.runNow > 1)
+    .sort((a, b) => b.runNow - a.runNow || bySurname(a.name, b.name));
+  note.innerHTML = `The longest unbroken sequences of <b>consecutive club games</b>
+    anyone has put together. Counted against every game the club played, so missing
+    a single Thursday ends a run, however good the excuse. These are the ten best
+    <em>runs</em> rather than the ten best players, so a man with two of them appears
+    twice; equal runs are split by whichever finished first. An asterisk means the
+    run is still going.${live.length ? ` Live runs right now:
+    ${live.slice(0, 5).map(p => `<b>${p.name}</b> (${p.runNow})`).join(', ')}${
+    live.length > 5 ? ` and ${live.length - 5} more` : ''}.` : ''}`;
 })();
 
 /* ---- longest absences: counted in games missed, not days ---- */

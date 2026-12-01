@@ -329,8 +329,11 @@ tr.worst td{background:var(--orange-wash)}
       Availability comes from both WhatsApp groups; whether you played comes from the line-up,
       which reconciles exactly with the wiki. It misses anyone put on a posted team sheet who
       never typed &ldquo;in&rdquo;. The chat export stops in July 2026, so from 26-27 onward
-      dropouts are recorded by hand each week instead &mdash; and since anyone down to play
-      either played or dropped, commitments for those seasons are appearances plus dropouts.</p>
+      dropouts are recorded by hand each week instead.
+      <b>Down</b> is how many nights a player was down to play. Anyone down to play either
+      played or dropped out, so it is simply appearances plus dropouts, and <b>Rate</b> is
+      dropouts divided by it &mdash; the share of the nights he was down that he didn&rsquo;t
+      turn out. Every season counts towards it, including the ones got through cleanly.</p>
     </details>
   </section>
 
@@ -1143,39 +1146,39 @@ function sortable(table, cols, rows, defKey, defAsc = false) {
 /* ---- dropouts ---- */
 (function () {
   const D = (DATA.dropouts && DATA.dropouts.players) || {};
-  const meta = (DATA.dropouts && DATA.dropouts.meta) || {};
   const el = document.getElementById('drops'), note = document.getElementById('dropnote');
-  const names = Object.keys(D);
+  // one tally of dropouts per player per season: parsed from the WhatsApp
+  // exports up to 25-26, recorded by hand against each match from 26-27.
+  const drops = {};
+  const add = (n, sn, k) => {
+    const by = drops[n] || (drops[n] = {});
+    by[sn] = (by[sn] || 0) + k;
+  };
+  Object.entries(D).forEach(([n, v]) =>
+    Object.entries(v.seasons).forEach(([sn, c]) => add(n, sn, c.drops)));
+  M.filter(m => m.dropped_out).forEach(m =>
+    m.dropped_out.forEach(n => add(n, m.season, 1)));
+  const names = Object.keys(drops);
   if (!names.length) { el.outerHTML = '<p class="empty">No availability data.</p>'; return; }
-  // history comes from the chat; from 26-27 it is recorded per match instead.
-  // Anyone down to play either played or dropped, so commitments = apps + drops.
-  const rec = {};
-  M.filter(m => m.dropped_out).forEach(m => {
-    m.dropped_out.forEach(n => {
-      const c = (rec[n] || (rec[n] = {}))[m.season] || (rec[n][m.season] = { ins: 0, drops: 0 });
-      c.drops++;
-    });
-  });
-  const recSeasons = [...new Set(M.filter(m => m.dropped_out).map(m => m.season))];
-  Object.entries(rec).forEach(([n, by]) => recSeasons.forEach(sn => {
-    if (!by[sn]) return;
-    const p = P.find(x => x.name === n);
-    by[sn].ins = by[sn].drops + (p ? p.byS[sn] || 0 : 0);
-  }));
-
-  const all = [...new Set([...names, ...Object.keys(rec)])];
-  const cols = [...new Set([...names.flatMap(n => Object.keys(D[n].seasons)), ...recSeasons])].sort();
-  const rows = all.map(n => {
-    const by = {...((D[n] || {}).seasons || {}), ...(rec[n] || {})};
-    const drops = cols.reduce((a, s) => a + (by[s] ? by[s].drops : 0), 0);
-    const ins = cols.reduce((a, s) => a + (by[s] ? by[s].ins : 0), 0);
-    return { name: n, by, drops, ins, rate: ins ? drops / ins * 100 : 0 };
+  const cols = SEASONS.filter(sn => names.some(n => drops[n][sn]));
+  // a commitment is a night you were down to play, and anyone down to play
+  // either played or dropped -- so it is appearances plus dropouts, counted
+  // over a whole career. A season you got through cleanly still counts: it is
+  // the clean weeks that earn a low rate, so leaving them out would punish
+  // anyone who ever dropped once and reward nobody for never dropping at all.
+  const rows = names.map(n => {
+    const by = drops[n];
+    const d = Object.values(by).reduce((a, v) => a + v, 0);
+    const pl = P.find(x => x.name === n);
+    const ins = (pl ? pl.total : 0) + d;
+    return { name: n, by, drops: d, ins, rate: ins ? d / ins * 100 : 0 };
   }).filter(r => r.ins > 0);
 
   sortable(el, [
     { k: 'name', h: 'Player', txt: 1, get: r => surnameKey(r.name), fmt: (v, r) => r.name },
-    ...cols.map(sn => ({ k: sn, h: sn, get: r => (r.by[sn] ? r.by[sn].drops : 0),
-      fmt: v => v || '–', cls: v => v ? '' : 'dim' })),
+    ...cols.map(sn => ({ k: sn, h: sn, get: r => r.by[sn] || 0,
+      fmt: v => v || '\u2013', cls: v => v ? '' : 'dim' })),
+    { k: 'ins', h: 'Down', ttl: 'nights down to play', get: r => r.ins, cls: () => 'dim' },
     { k: 'drops', h: 'Dropouts', get: r => r.drops, fmt: v => `<b>${v}</b>` },
     { k: 'rate', h: 'Rate', get: r => r.rate, fmt: v => v.toFixed(1) + '%', cls: () => 'pts' },
   ], rows, 'drops');
@@ -1183,8 +1186,9 @@ function sortable(table, cols, rows, defKey, defAsc = false) {
   const td = rows.reduce((a, r) => a + r.drops, 0), ti = rows.reduce((a, r) => a + r.ins, 0);
   const worst = rows.reduce((a, b) => b.drops > a.drops ? b : a);
   note.innerHTML = `${worst.name} leads with <b>${worst.drops}</b>. ` +
-    `${td} dropouts from ${ti.toLocaleString()} commitments across the group &mdash; ` +
-    `about ${(td / ti * 100).toFixed(0)}% of the time someone says they are in, they don't play.`;
+    `${td} dropouts from ${ti.toLocaleString()} nights down to play across the group ` +
+    `&mdash; about ${(td / ti * 100).toFixed(0)}% of the time someone is down to play, ` +
+    `they don't.`;
 })();
 
 /* ---- longest runs: consecutive club games, never weeks ---- */

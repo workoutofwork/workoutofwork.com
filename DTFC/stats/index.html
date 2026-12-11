@@ -792,7 +792,7 @@ const nameCell = c => c.names.join(' <i>&middot;</i> ');
   const rows = [...tally.values()]
     .sort((a, b) => b.with - a.with || b.with / b.g - a.with / a.g
       || bySurname(a.name, b.name))
-    .slice(0, 5);
+    .slice(0, 10);
   if (!rows.length) {
     el.outerHTML = '<p class="empty">No teams recorded yet.</p>';
     note.textContent = '';
